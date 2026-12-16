@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loto A Jugar · Estadísticas del LOTO</title>
+  <meta name="description" content="Cuántas veces ha salido cada número del LOTO, cuáles están atrasados y qué pares y tríos se repiten más.">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="cargando">
+  <header class="cabecera">
+    <div class="contenedor">
+      <h1>Estadísticas del LOTO</h1>
+      <p class="sub">Cuántas veces ha salido cada número y cuánto se repiten en el historial de sorteos.</p>
+      <p id="fuente" class="fuente">Cargando sorteos…</p>
+    </div>
+  </header>
+
+  <main class="contenedor">
+    <section class="filtros" aria-label="Filtros">
+      <label>Período
+        <select id="periodo"></select>
+      </label>
+      <fieldset class="segmentado">
+        <legend class="vh">Qué números analizar</legend>
+        <label><input type="radio" name="modo" value="numeros" checked><span>Números principales</span></label>
+        <label><input type="radio" name="modo" value="comodin"><span>Comodín</span></label>
+      </fieldset>
+    </section>
+
+    <section class="kpis">
+      <div class="kpi">
+        <span class="kpi-titulo">Sorteos analizados</span>
+        <span class="kpi-valor" id="kpi-sorteos">—</span>
+        <span class="kpi-sub"><span id="kpi-rango"></span><br><span id="kpi-fechas"></span></span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-titulo">Último sorteo</span>
+        <span class="kpi-bolas" id="kpi-ultimo">—</span>
+        <span class="kpi-sub" id="kpi-ultimo-sub"></span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-titulo">Repiten del sorteo anterior</span>
+        <span class="kpi-valor" id="kpi-repite">—</span>
+        <span class="kpi-sub">números en promedio por sorteo</span>
+      </div>
+    </section>
+
+    <section class="tarjeta jugada" id="revisar-jugada">
+      <h2>Revisa tu jugada</h2>
+      <p class="nota">Escribe tus 6 números del 1 al 41 (también puedes pegarlos todos juntos, por ejemplo <em>3, 9, 15, 22, 30, 41</em>). Se revisan en el período elegido arriba.</p>
+      <form id="form-jugada" class="form-jugada" novalidate>
+        <div class="campos-jugada">
+          <input type="text" inputmode="numeric" maxlength="20" aria-label="Número 1" autocomplete="off">
+          <input type="text" inputmode="numeric" maxlength="2" aria-label="Número 2" autocomplete="off">
+          <input type="text" inputmode="numeric" maxlength="2" aria-label="Número 3" autocomplete="off">
+          <input type="text" inputmode="numeric" maxlength="2" aria-label="Número 4" autocomplete="off">
+          <input type="text" inputmode="numeric" maxlength="2" aria-label="Número 5" autocomplete="off">
+          <input type="text" inputmode="numeric" maxlength="2" aria-label="Número 6" autocomplete="off">
+        </div>
+        <div class="botones-jugada">
+          <button type="submit" class="btn">Revisar</button>
+          <button type="button" class="btn secundario" id="limpiar-jugada">Limpiar</button>
+        </div>
+      </form>
+      <p id="error-jugada" class="error-jugada" role="alert" hidden></p>
+      <div id="resultado-jugada" aria-live="polite"></div>
+    </section>
+
+    <section class="tarjeta">
+      <h2>Veces que salió cada número <small>(<span data-modo-txt>números principales</span>)</small></h2>
+      <p class="nota">Pasa el cursor o toca una barra para ver el detalle. Las 5 barras resaltadas (color más intenso) son los números que más han salido. La línea punteada es lo que saldría cada número si todos salieran igual.</p>
+      <div id="grafico" class="grafico"></div>
+    </section>
+
+    <section class="tres">
+      <div class="tarjeta">
+        <h3>Más frecuentes</h3>
+        <ol id="mas-frecuentes" class="lista-bolas"></ol>
+      </div>
+      <div class="tarjeta">
+        <h3>Menos frecuentes</h3>
+        <ol id="menos-frecuentes" class="lista-bolas"></ol>
+      </div>
+      <div class="tarjeta">
+        <h3>Más atrasados</h3>
+        <ol id="mas-atrasados" class="lista-bolas"></ol>
+      </div>
+    </section>
+
+    <section class="tarjeta" id="posibilidades">
+      <h2>¿Cuántas combinaciones han salido y cuántas faltan?</h2>
+      <p class="nota">Combinaciones de 6 números distintos entre el 1 y el 41, contando todo el historial cargado (no depende del período elegido arriba).</p>
+      <div class="posibilidades">
+        <div id="torta" class="torta"></div>
+        <div class="posibilidades-datos">
+          <div class="kpi-mini"><span class="kpi-titulo">Combinaciones posibles</span><span class="kpi-valor" id="pos-total">—</span></div>
+          <div class="kpi-mini"><span class="kpi-titulo"><span class="muestra salio"></span>Ya salieron (distintas)</span><span class="kpi-valor" id="pos-salieron">—</span><span class="kpi-sub" id="pos-salieron-pct"></span></div>
+          <div class="kpi-mini"><span class="kpi-titulo"><span class="muestra falta"></span>Faltan por salir</span><span class="kpi-valor" id="pos-faltan">—</span><span class="kpi-sub" id="pos-faltan-pct"></span></div>
+        </div>
+      </div>
+      <div class="fin-posibilidades" id="fin-posibilidades"></div>
+    </section>
+
+    <section class="tarjeta">
+      <h2>Tabla completa <small>(<span data-modo-txt>números principales</span>)</small></h2>
+      <p class="nota">Haz clic en un encabezado para ordenar. <em>Sorteos sin salir</em> cuenta los sorteos desde la última vez que apareció; <em>Mayor ausencia</em> es la racha más larga sin salir.</p>
+      <div class="tabla-scroll">
+        <table id="tabla">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="dos">
+      <div class="tarjeta">
+        <h3>Pares que más han salido juntos</h3>
+        <ol id="pares" class="lista-grupos"></ol>
+      </div>
+      <div class="tarjeta">
+        <h3>Tríos que más han salido juntos</h3>
+        <ol id="trios" class="lista-grupos"></ol>
+      </div>
+    </section>
+
+    <section class="tarjeta">
+      <h2>¿Cuánto se repiten los sorteos?</h2>
+      <p id="combos-repetidas"></p>
+      <h3>Números que se repiten del sorteo anterior</h3>
+      <p class="nota">En cuántos sorteos salieron 0, 1, 2… de los números del sorteo inmediatamente anterior.</p>
+      <div id="dist-repetidos" class="dist"></div>
+    </section>
+
+    <p class="aviso-legal">El LOTO es un juego de azar: cada sorteo es independiente y los resultados anteriores no cambian la probabilidad de los siguientes. Estas estadísticas son solo informativas.</p>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
