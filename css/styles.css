@@ -135,14 +135,7 @@ tbody tr:hover { background: var(--fondo); }
 .dist-barra { height: 14px; background: var(--grid); border-radius: 4px; overflow: hidden; }
 .dist-barra span { display: block; height: 100%; background: var(--serie-fuerte); border-radius: 0 4px 4px 0; }
 .dist-v { text-align: right; font-variant-numeric: tabular-nums; }
-.dist-barra.apilada { display: flex; }
-.dist-barra.apilada span { border-radius: 0; }
-.dist-barra.apilada span:last-child { border-radius: 0 4px 4px 0; }
-.dist-barra .con-comodin { background: var(--comodin); }
-.txt-comodin { color: var(--comodin); }
-.leyenda-dist { display: inline-flex; gap: 6px; align-items: center; margin-left: 6px; white-space: nowrap; }
-.leyenda-dist .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--serie-fuerte); }
-.leyenda-dist .sw.comodin { background: var(--comodin); margin-left: 8px; }
+.dist-barra.comodin span { background: var(--comodin); }
 
 .aviso-legal { font-size: .8rem; color: var(--texto-2); text-align: center; margin-top: 24px; }
 

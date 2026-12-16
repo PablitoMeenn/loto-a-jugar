@@ -399,17 +399,13 @@ function seccionComodin(sorteos, jugada) {
     `<span>Sorteo ${r.sorteo.sorteo} <small>· ${fmtFecha(r.sorteo.fecha)}</small></span></li>`).join('');
 
   // Distribución de sorteos según cuántos de tus números acertaron sumando el comodín.
-  const sinC = new Array(NUMEROS_POR_SORTEO + 1).fill(0);
-  const conC = new Array(NUMEROS_POR_SORTEO + 1).fill(0);
-  todos.forEach(r => { const t = Math.min(r.total, NUMEROS_POR_SORTEO); (r.comodin ? conC : sinC)[t]++; });
-  const totales = sinC.map((v, k) => v + conC[k]);
+  const totales = new Array(NUMEROS_POR_SORTEO + 1).fill(0);
+  todos.forEach(r => totales[Math.min(r.total, NUMEROS_POR_SORTEO)]++);
   const maxDist = Math.max(1, ...totales);
   const dist = totales.map((v, k) => ({ v, k })).reverse().map(({ v, k }) =>
     `<div class="dist-fila"><span class="dist-k">${k} de 6</span>` +
-    `<span class="dist-barra apilada"><span style="width:${sinC[k] / maxDist * 100}%"></span>` +
-    `<span class="con-comodin" style="width:${conC[k] / maxDist * 100}%"></span></span>` +
-    `<span class="dist-v">${fmtNum(v)} <small>(${fmtNum(sorteos.length ? v / sorteos.length * 100 : 0, 1)}%)</small>` +
-    `${conC[k] ? `<br><small class="txt-comodin">${fmtNum(conC[k])} con comodín</small>` : ''}</span></div>`).join('');
+    `<span class="dist-barra comodin"><span style="width:${v / maxDist * 100}%"></span></span>` +
+    `<span class="dist-v">${fmtNum(v)} <small>(${fmtNum(sorteos.length ? v / sorteos.length * 100 : 0, 1)}%)</small></span></div>`).join('');
 
   return `
     <div class="bloque-comodin">
@@ -423,8 +419,7 @@ function seccionComodin(sorteos, jugada) {
       </div>
       ${veredicto}
       <h3>¿Cuántos de tus números salieron juntos contando el comodín?</h3>
-      <p class="nota">Cantidad de sorteos según cuántos de tus 6 números acertaron, sumando el comodín cuando es uno de tus números.
-        <span class="leyenda-dist"><i class="sw"></i> solo números <i class="sw comodin"></i> con comodín</span></p>
+      <p class="nota">Cantidad de sorteos según cuántos de tus 6 números acertaron, sumando el comodín cuando es uno de tus números.</p>
       <div class="dist">${dist}</div>
       ${lista ? `<h3>Sorteos más parecidos contando el comodín <small>(${maxTotal} de 6${mejores.length > 10 ? `, ${fmtNum(mejores.length)} sorteos; se muestran los 10 más recientes` : ''})</small></h3>
       <p class="nota">En color, tus números; en naranjo, el comodín que coincidió.</p>
