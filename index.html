@@ -1,22 +1,100 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Loto A Jugar · Estadísticas del LOTO</title>
-  <meta name="description" content="Cuántas veces ha salido cada número del LOTO, cuáles están atrasados y qué pares y tríos se repiten más.">
+  <meta name="description" content="Cuántas veces ha salido cada número del LOTO, cuáles están atrasados, qué pares y tríos se repiten más y qué dice la matemática de las probabilidades.">
+  <meta name="theme-color" content="#070b14">
+  <script>
+    // Aplica el tema guardado antes de pintar, para que no parpadee.
+    document.documentElement.classList.add('js');
+    try { const t = localStorage.getItem('tema'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap">
   <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g' cx='.35' cy='.3' r='.75'%3E%3Cstop offset='0' stop-color='%23fff6d6'/%3E%3Cstop offset='.35' stop-color='%23ffd36b'/%3E%3Cstop offset='1' stop-color='%23a4640a'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='30' fill='url(%23g)'/%3E%3Ctext x='32' y='42' font-family='Arial' font-weight='700' font-size='28' text-anchor='middle' fill='%232a1700'%3E41%3C/text%3E%3C/svg%3E">
 </head>
 <body class="cargando">
-  <header class="cabecera">
-    <div class="contenedor">
-      <h1>Estadísticas del LOTO</h1>
-      <p class="sub">Cuántas veces ha salido cada número y cuánto se repiten en el historial de sorteos.</p>
-      <p id="fuente" class="fuente">Cargando sorteos…</p>
+  <a class="saltar" href="#principal">Saltar al contenido</a>
+
+  <nav class="barra" aria-label="Secciones">
+    <div class="contenedor barra-in">
+      <a href="#inicio" class="marca" aria-label="Loto A Jugar, ir al inicio">
+        <span class="marca-bola" aria-hidden="true">41</span>
+        <span class="marca-txt">Loto <em>A Jugar</em></span>
+      </a>
+      <ul class="barra-links">
+        <li><a href="#revisar-jugada">Tu jugada</a></li>
+        <li><a href="#frecuencias">Frecuencias</a></li>
+        <li><a href="#matematica">Matemática</a></li>
+        <li><a href="#posibilidades">Combinaciones</a></li>
+        <li><a href="#tabla-completa">Tabla</a></li>
+        <li><a href="#pares-trios">Pares y tríos</a></li>
+        <li><a href="#repeticiones">Repeticiones</a></li>
+      </ul>
+      <button type="button" class="tema-btn" id="tema-btn" aria-label="Cambiar a modo claro">
+        <svg class="ico-sol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+        <svg class="ico-luna" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <header class="hero" id="inicio">
+    <div class="formulas" aria-hidden="true">
+      <span style="--x:1.5%;--y:5%;--r:-8deg">Σ p<sub>i</sub> = 1</span>
+      <span style="--x:36%;--y:4%;--r:4deg">n! / k!(n−k)!</span>
+      <span style="--x:1.5%;--y:92%;--r:6deg">E[X] = 36/41</span>
+      <span style="--x:46%;--y:91%;--r:-5deg">χ²<sub>40</sub></span>
+      <span style="--x:86%;--y:4%;--r:9deg">σ = √np(1−p)</span>
+      <span style="--x:88%;--y:92%;--r:-7deg">P(A∩B)</span>
+    </div>
+    <div class="contenedor hero-grid">
+      <div class="hero-texto">
+        <p class="eyebrow"><span>Azar</span><span>Probabilidad</span><span>Estadística</span></p>
+        <h1>Estadísticas del <span class="brillo">LOTO</span></h1>
+        <p class="hero-odds">
+          <span class="mono">P(6 aciertos) =</span>
+          <span class="odds-num">1 en <strong>4.496.388</strong></span>
+        </p>
+        <p class="sub">Cuántas veces ha salido cada número, cuánto se repiten y qué dice la matemática sobre el historial de sorteos.</p>
+        <div class="hero-cta">
+          <a href="#revisar-jugada" class="btn">Revisa tu jugada</a>
+          <button type="button" class="btn fantasma" id="btn-bombo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            Girar el bombo
+          </button>
+        </div>
+        <p id="fuente" class="fuente" role="status">Cargando sorteos…</p>
+      </div>
+      <div class="hero-bombo">
+        <div class="bombo">
+          <canvas id="bombo" aria-hidden="true"></canvas>
+          <span class="bombo-brillo" aria-hidden="true"></span>
+        </div>
+        <div class="bandeja" id="bandeja" aria-live="polite">
+          <span class="bandeja-vacia">Gira el bombo: saca 6 bolas al azar, tan probables como cualquier otras.</span>
+        </div>
+        <button type="button" class="btn chico" id="usar-bandeja" hidden>Revisar estas 6 bolas</button>
+      </div>
     </div>
   </header>
 
-  <main class="contenedor">
+  <div class="ticker" aria-hidden="true">
+    <div class="ticker-pista">
+      <span>C(41,6) = 41! ⁄ (6!·35!) = <b>4.496.388</b></span>
+      <span>P(5 aciertos) ≈ <b>1 en 21.411</b></span>
+      <span>P(4 aciertos) ≈ <b>1 en 504</b></span>
+      <span>P(3 aciertos) ≈ <b>1 en 34</b></span>
+      <span>E[aciertos por boleto] = 6·6⁄41 ≈ <b>0,878</b></span>
+      <span>Cada sorteo es <b>independiente</b></span>
+      <span>Ninguna combinación es «más probable»</span>
+    </div>
+  </div>
+
+  <main id="principal" class="contenedor">
     <section class="filtros" aria-label="Filtros">
       <label>Período
         <select id="periodo"></select>
@@ -28,13 +106,13 @@
       </fieldset>
     </section>
 
-    <section class="kpis">
+    <section class="kpis revelar">
       <div class="kpi">
         <span class="kpi-titulo">Sorteos analizados</span>
         <span class="kpi-valor" id="kpi-sorteos">—</span>
         <span class="kpi-sub"><span id="kpi-rango"></span><br><span id="kpi-fechas"></span></span>
       </div>
-      <div class="kpi">
+      <div class="kpi kpi-ultimo">
         <span class="kpi-titulo">Último sorteo</span>
         <span class="kpi-bolas" id="kpi-ultimo">—</span>
         <span class="kpi-sub" id="kpi-ultimo-sub"></span>
@@ -42,13 +120,18 @@
       <div class="kpi">
         <span class="kpi-titulo">Repiten del sorteo anterior</span>
         <span class="kpi-valor" id="kpi-repite">—</span>
-        <span class="kpi-sub">números en promedio por sorteo</span>
+        <span class="kpi-sub">números en promedio por sorteo <span class="mono teoria">teoría: 36/41 ≈ 0,88</span></span>
       </div>
     </section>
 
-    <section class="tarjeta jugada" id="revisar-jugada">
-      <h2>Revisa tu jugada</h2>
-      <p class="nota">Escribe tus 6 números del 1 al 41 (también puedes pegarlos todos juntos, por ejemplo <em>3, 9, 15, 22, 30, 41</em>). Se revisan en el período elegido arriba.</p>
+    <section class="tarjeta jugada revelar" id="revisar-jugada">
+      <div class="tarjeta-cab">
+        <span class="sello" aria-hidden="true">01</span>
+        <div>
+          <h2>Revisa tu jugada</h2>
+          <p class="nota">Escribe tus 6 números del 1 al 41 (también puedes pegarlos todos juntos, por ejemplo <em>3, 9, 15, 22, 30, 41</em>). Se revisan en el período elegido arriba.</p>
+        </div>
+      </div>
       <form id="form-jugada" class="form-jugada" novalidate>
         <div class="campos-jugada">
           <input type="text" inputmode="numeric" maxlength="20" aria-label="Número 1" autocomplete="off">
@@ -60,6 +143,10 @@
         </div>
         <div class="botones-jugada">
           <button type="submit" class="btn">Revisar</button>
+          <button type="button" class="btn secundario" id="azar-jugada">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.3"/><circle cx="15.5" cy="15.5" r="1.3"/><circle cx="12" cy="12" r="1.3"/></svg>
+            Al azar
+          </button>
           <button type="button" class="btn secundario" id="limpiar-jugada">Limpiar</button>
         </div>
       </form>
@@ -67,30 +154,76 @@
       <div id="resultado-jugada" aria-live="polite"></div>
     </section>
 
-    <section class="tarjeta">
-      <h2>Veces que salió cada número <small>(<span data-modo-txt>números principales</span>)</small></h2>
-      <p class="nota">Pasa el cursor o toca una barra para ver el detalle. Las 5 barras resaltadas (color más intenso) son los números que más han salido. La línea punteada es lo que saldría cada número si todos salieran igual.</p>
+    <section class="tarjeta revelar" id="frecuencias">
+      <div class="tarjeta-cab">
+        <span class="sello" aria-hidden="true">02</span>
+        <div>
+          <h2>Veces que salió cada número <small>(<span data-modo-txt>números principales</span>)</small></h2>
+          <p class="nota">Pasa el cursor o toca una barra para ver el detalle. Las 5 barras más intensas son los números que más han salido. La línea punteada es lo que saldría cada número si todos salieran igual, y la franja muestra el rango normal del azar (95% de las veces).</p>
+        </div>
+      </div>
       <div id="grafico" class="grafico"></div>
     </section>
 
-    <section class="tres">
+    <section class="tres revelar">
       <div class="tarjeta">
-        <h3>Más frecuentes</h3>
+        <h3><span class="ico-titulo sube" aria-hidden="true"></span>Más frecuentes</h3>
         <ol id="mas-frecuentes" class="lista-bolas"></ol>
       </div>
       <div class="tarjeta">
-        <h3>Menos frecuentes</h3>
+        <h3><span class="ico-titulo baja" aria-hidden="true"></span>Menos frecuentes</h3>
         <ol id="menos-frecuentes" class="lista-bolas"></ol>
       </div>
       <div class="tarjeta">
-        <h3>Más atrasados</h3>
+        <h3><span class="ico-titulo reloj" aria-hidden="true"></span>Más atrasados</h3>
         <ol id="mas-atrasados" class="lista-bolas"></ol>
       </div>
     </section>
 
-    <section class="tarjeta" id="posibilidades">
-      <h2>¿Cuántas combinaciones han salido y cuántas faltan?</h2>
-      <p class="nota">Combinaciones de 6 números distintos entre el 1 y el 41, contando todo el historial cargado (no depende del período elegido arriba).</p>
+    <section class="tarjeta matematica revelar" id="matematica">
+      <div class="tarjeta-cab">
+        <span class="sello" aria-hidden="true">03</span>
+        <div>
+          <h2>La matemática del LOTO</h2>
+          <p class="nota">Lo que dice la teoría de probabilidades y cómo se compara con lo que de verdad ha salido.</p>
+        </div>
+      </div>
+      <div class="mate-grid">
+        <div class="pizarra">
+          <h3>¿Cuántas jugadas distintas hay?</h3>
+          <div class="formula" role="img" aria-label="C de 41 en 6 es igual a 41 factorial dividido por 6 factorial por 35 factorial, que es 4.496.388">
+            <span>C(41, 6) =</span>
+            <span class="frac"><span>41!</span><span>6! · 35!</span></span>
+            <span>=</span>
+            <span class="formula-res" id="mate-total">4.496.388</span>
+          </div>
+          <p class="nota">Hay que elegir 6 de 41 bolas sin importar el orden. Si llenaras un boleto por segundo, sin parar, tardarías <strong id="mate-segundos">52 días</strong> en jugarlas todas.</p>
+          <div id="mate-ritmo"></div>
+        </div>
+        <div>
+          <h3>Probabilidad de acertar con un boleto</h3>
+          <p class="nota">Distribución hipergeométrica: <span class="mono">P(k) = C(6,k)·C(35,6−k) ⁄ C(41,6)</span>. Las barras van en escala logarítmica, porque las diferencias son enormes.</p>
+          <div id="hipergeometrica" class="hiper"></div>
+        </div>
+      </div>
+      <div class="chi" id="chi">
+        <div class="chi-texto">
+          <h3>¿El azar ha sido parejo? <small>(<span data-modo-txt>números principales</span>, período elegido)</small></h3>
+          <p class="nota">Prueba χ² (chi cuadrado): compara las veces que salió cada número con lo esperado si todos tuvieran la misma probabilidad.</p>
+          <div id="chi-resultado"></div>
+        </div>
+        <div id="chi-grafico" class="chi-grafico"></div>
+      </div>
+    </section>
+
+    <section class="tarjeta revelar" id="posibilidades">
+      <div class="tarjeta-cab">
+        <span class="sello" aria-hidden="true">04</span>
+        <div>
+          <h2>¿Cuántas combinaciones han salido y cuántas faltan?</h2>
+          <p class="nota">Combinaciones de 6 números distintos entre el 1 y el 41, contando todo el historial cargado (no depende del período elegido arriba).</p>
+        </div>
+      </div>
       <div class="posibilidades">
         <div id="torta" class="torta"></div>
         <div class="posibilidades-datos">
@@ -102,9 +235,14 @@
       <div class="fin-posibilidades" id="fin-posibilidades"></div>
     </section>
 
-    <section class="tarjeta">
-      <h2>Tabla completa <small>(<span data-modo-txt>números principales</span>)</small></h2>
-      <p class="nota">Haz clic en un encabezado para ordenar. <em>Sorteos sin salir</em> cuenta los sorteos desde la última vez que apareció; <em>Mayor ausencia</em> es la racha más larga sin salir.</p>
+    <section class="tarjeta revelar" id="tabla-completa">
+      <div class="tarjeta-cab">
+        <span class="sello" aria-hidden="true">05</span>
+        <div>
+          <h2>Tabla completa <small>(<span data-modo-txt>números principales</span>)</small></h2>
+          <p class="nota">Haz clic en un encabezado para ordenar. <em>Sorteos sin salir</em> cuenta los sorteos desde la última vez que apareció; <em>Mayor ausencia</em> es la racha más larga sin salir.</p>
+        </div>
+      </div>
       <div class="tabla-scroll">
         <table id="tabla">
           <thead></thead>
@@ -113,7 +251,7 @@
       </div>
     </section>
 
-    <section class="dos">
+    <section class="dos revelar" id="pares-trios">
       <div class="tarjeta">
         <h3>Pares que más han salido juntos</h3>
         <ol id="pares" class="lista-grupos"></ol>
@@ -124,16 +262,26 @@
       </div>
     </section>
 
-    <section class="tarjeta">
-      <h2>¿Cuánto se repiten los sorteos?</h2>
-      <p id="combos-repetidas"></p>
+    <section class="tarjeta revelar" id="repeticiones">
+      <div class="tarjeta-cab">
+        <span class="sello" aria-hidden="true">06</span>
+        <div>
+          <h2>¿Cuánto se repiten los sorteos?</h2>
+          <p id="combos-repetidas"></p>
+        </div>
+      </div>
       <h3>Números que se repiten del sorteo anterior</h3>
-      <p class="nota">En cuántos sorteos salieron 0, 1, 2… de los números del sorteo inmediatamente anterior.</p>
+      <p class="nota">En cuántos sorteos salieron 0, 1, 2… de los números del sorteo inmediatamente anterior. La marca dorada es lo que predice la teoría.</p>
       <div id="dist-repetidos" class="dist"></div>
     </section>
-
-    <p class="aviso-legal">El LOTO es un juego de azar: cada sorteo es independiente y los resultados anteriores no cambian la probabilidad de los siguientes. Estas estadísticas son solo informativas.</p>
   </main>
+
+  <footer class="pie">
+    <div class="contenedor">
+      <p class="aviso-legal">El LOTO es un juego de azar: cada sorteo es independiente y los resultados anteriores no cambian la probabilidad de los siguientes. Estas estadísticas son solo informativas.</p>
+      <p class="pie-formula mono" aria-hidden="true">P(ganar) = 1 ⁄ 4.496.388 ≈ 0,0000222%</p>
+    </div>
+  </footer>
 
   <script type="module" src="js/app.js"></script>
 </body>

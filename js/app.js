@@ -2,7 +2,11 @@ import {
   MAX_NUMERO, NUMEROS_POR_SORTEO, parseSorteos, estadisticasPorNumero,
   gruposFrecuentes, combinacionesRepetidas, repetidosDelAnterior, buscarJugada, buscarJugadaConComodin,
   combinacionesPosibles, combinacionesUnicas, ritmoSorteos,
+  probabilidadAciertos, probabilidadAciertosConComodin, pruebaUniformidad, densidadChi2,
 } from './stats.js';
+import { crearBombo, jugadaAlAzar } from './bombo.js';
+
+const movimientoReducido = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Hoja "resultados-loto", pestaña "LOTO". Si la hoja está compartida como
 // "Cualquier persona con el enlace puede ver", la página lee los sorteos nuevos
@@ -15,7 +19,40 @@ const URL_LOCAL = 'data/historial.csv';
 const $ = sel => document.querySelector(sel);
 const fmtFecha = d => d ? d.toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
 const fmtNum = (n, dec = 0) => n.toLocaleString('es-CL', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+const fmtUnoEn = p => p > 0 ? `1 en ${fmtNum(1 / p, 1 / p < 10 ? 1 : 0)}` : '—';
 
+/** Anima un número desde su valor actual hasta el nuevo. */
+function contar(el, valor, dec = 0, ms = 700) {
+  const desde = Number(el.dataset.valor || 0);
+  el.dataset.valor = valor;
+  if (movimientoReducido() || desde === valor) { el.textContent = fmtNum(valor, dec); return; }
+  const t0 = performance.now();
+  const tick = t => {
+    const k = Math.min(1, (t - t0) / ms);
+    const e = 1 - Math.pow(1 - k, 3);
+    el.textContent = fmtNum(desde + (valor - desde) * e, dec);
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+/**
+ * Filas de una distribución (0..6 de 6) con una marca de lo esperado por la teoría.
+ * valores[k] = sorteos observados; probs[k] = probabilidad teórica.
+ */
+function filasDistribucion(valores, probs, total, { etiqueta = k => `${k} de 6`, clase = '', ocultarVacias = false } = {}) {
+  const esperados = probs.map(p => p * total);
+  const max = Math.max(1, ...valores, ...esperados);
+  return valores.map((v, k) => ({ v, k })).reverse().map(({ v, k }) => {
+    if (ocultarVacias && k > 4 && v === 0) return '';
+    const pct = total ? v / total * 100 : 0;
+    const e = esperados[k];
+    return `<div class="dist-fila"><span class="dist-k">${etiqueta(k)}</span>` +
+      `<span class="dist-barra ${clase}"><span style="width:${v / max * 100}%"></span>` +
+      `<i class="dist-esperado" style="left:${e / max * 100}%" title="Esperado por azar: ${fmtNum(e, e < 10 ? 1 : 0)}"></i></span>` +
+      `<span class="dist-v">${fmtNum(v)} <small>(${fmtNum(pct, 1)}%)</small></span></div>`;
+  }).join('');
+}
 const estado = {
   todos: [],
   periodo: 'todo',
@@ -73,14 +110,14 @@ function renderResumen(sorteos) {
   const ult = sorteos[sorteos.length - 1];
   const prim = sorteos[0];
   const rep = repetidosDelAnterior(sorteos);
-  $('#kpi-sorteos').textContent = fmtNum(sorteos.length);
+  contar($('#kpi-sorteos'), sorteos.length);
   $('#kpi-rango').textContent = prim ? `N° ${prim.sorteo} al ${ult.sorteo}` : '—';
   $('#kpi-fechas').textContent = prim ? `${fmtFecha(prim.fecha)} – ${fmtFecha(ult.fecha)}` : '';
   $('#kpi-ultimo').innerHTML = ult
     ? ult.numeros.map(n => bola(n, 'chica')).join('') + (ult.comodin ? bola(ult.comodin, 'chica comodin') : '')
     : '—';
   $('#kpi-ultimo-sub').textContent = ult ? `Sorteo ${ult.sorteo} · ${fmtFecha(ult.fecha)}` : '';
-  $('#kpi-repite').textContent = fmtNum(rep.promedio, 2);
+  contar($('#kpi-repite'), rep.promedio, 2);
 }
 
 // ---------- Gráfico de barras (SVG) ----------
@@ -90,13 +127,15 @@ function renderGrafico(stats, sorteos) {
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
   const porSorteo = estado.modo === 'comodin' ? 1 : NUMEROS_POR_SORTEO;
   const esperado = sorteos.length * porSorteo / MAX_NUMERO;
-  const maxV = Math.max(1, esperado, ...stats.map(s => s.veces));
+  const maxV = Math.max(1, esperado + 1.96 * Math.sqrt(sorteos.length * porSorteo / MAX_NUMERO), ...stats.map(s => s.veces));
   const paso = maxV <= 10 ? 2 : maxV <= 25 ? 5 : maxV <= 60 ? 10 : maxV <= 120 ? 20 : maxV <= 250 ? 50 : 100;
   const tope = Math.ceil(maxV / paso) * paso;
   const y = v => m.t + ih - v / tope * ih;
   const bw = iw / MAX_NUMERO;
   const gap = 2;
   const top5 = new Set([...stats].sort((a, b) => b.veces - a.veces).slice(0, 5).map(s => s.numero));
+  const sigma = Math.sqrt(sorteos.length * (porSorteo / MAX_NUMERO) * (1 - porSorteo / MAX_NUMERO));
+  const bandaAlta = esperado + 1.96 * sigma, bandaBaja = Math.max(0, esperado - 1.96 * sigma);
 
   let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Veces que salió cada número del 1 al ${MAX_NUMERO}">`;
   for (let v = 0; v <= tope; v += paso) {
@@ -114,18 +153,28 @@ function renderGrafico(stats, sorteos) {
       ? `M${x},${y(0)} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + w - r} Q${x + w},${yy} ${x + w},${yy + r} V${y(0)} Z`
       : '';
     const elegida = estado.jugada && estado.jugada.includes(s.numero);
-    svg += `<g class="barra${top5.has(s.numero) ? ' destacada' : ''}${elegida ? ' elegida' : ''}" data-i="${i}">`;
+    svg += `<g class="barra${top5.has(s.numero) ? ' destacada' : ''}${elegida ? ' elegida' : ''}" data-i="${i}" style="--i:${i}">`;
     svg += `<rect class="hit" x="${m.l + i * bw}" y="${m.t}" width="${bw}" height="${ih}"/>`;
     if (d) svg += `<path d="${d}"/>`;
     if (elegida) svg += `<circle class="marca-elegida" cx="${x + w / 2}" cy="${H - m.b + 12}" r="10"/>`;
     svg += `<text class="eje" x="${x + w / 2}" y="${H - m.b + 16}" text-anchor="middle">${s.numero}</text>`;
     svg += `</g>`;
   });
+  if (sorteos.length) {
+    svg += `<rect class="banda" x="${m.l}" y="${y(bandaAlta)}" width="${iw}" height="${y(bandaBaja) - y(bandaAlta)}"/>`;
+    svg += `<line class="banda-borde" x1="${m.l}" x2="${W - m.r}" y1="${y(bandaAlta)}" y2="${y(bandaAlta)}"/>`;
+    svg += `<line class="banda-borde" x1="${m.l}" x2="${W - m.r}" y1="${y(bandaBaja)}" y2="${y(bandaBaja)}"/>`;
+  }
   svg += `<line class="esperado" x1="${m.l}" x2="${W - m.r}" y1="${y(esperado)}" y2="${y(esperado)}"/>`;
   svg += `</svg><div class="tooltip" hidden></div>`;
-  svg += `<p class="leyenda"><span class="muestra-linea"></span>Promedio esperado: ${fmtNum(esperado, 1)} veces por número` +
-    (estado.jugada ? `<span class="muestra-elegida"></span>Tus números` : '') + `</p>`;
+  svg += `<p class="leyenda"><span><span class="muestra-linea"></span>Promedio esperado: ${fmtNum(esperado, 1)} veces por número</span>` +
+    `<span><span class="muestra-banda"></span>Rango normal del azar: ${fmtNum(bandaBaja, 0)} a ${fmtNum(bandaAlta, 0)}</span>` +
+    (estado.jugada ? `<span><span class="muestra-elegida"></span>Tus números</span>` : '') + `</p>`;
   cont.innerHTML = svg;
+  cont.classList.toggle('comodin', estado.modo === 'comodin');
+  const firma = `${estado.periodo}|${estado.modo}`;
+  cont.classList.toggle('anima', cont.dataset.firma !== firma && !movimientoReducido());
+  cont.dataset.firma = firma;
 
   const tip = cont.querySelector('.tooltip');
   cont.querySelectorAll('.barra').forEach(g => {
@@ -135,7 +184,8 @@ function renderGrafico(stats, sorteos) {
       g.classList.add('activa');
       tip.innerHTML = `<strong>Número ${s.numero}</strong><br>${fmtNum(s.veces)} veces (${fmtNum(s.porcentaje, 1)}% de los sorteos)<br>` +
         `Último: ${s.ultimo ? `sorteo ${s.ultimo.sorteo}, ${fmtFecha(s.ultimo.fecha)}` : 'nunca en este período'}<br>` +
-        `Sorteos sin salir: ${fmtNum(s.atraso)}`;
+        `Sorteos sin salir: ${fmtNum(s.atraso)}<br>` +
+        `<span class="z">z = ${sigma ? (s.desvio >= 0 ? '+' : '−') + fmtNum(Math.abs(s.desvio / sigma), 2) : '—'}</span> <small>desviaciones del promedio</small>`;
       tip.hidden = false;
       const rc = cont.getBoundingClientRect();
       const rb = g.querySelector('.hit').getBoundingClientRect();
@@ -200,14 +250,9 @@ function renderGrupos(sorteos) {
 
 function renderRepeticion(sorteos) {
   const rep = repetidosDelAnterior(sorteos);
-  const maxD = Math.max(1, ...rep.dist);
-  $('#dist-repetidos').innerHTML = rep.dist.map((v, k) => {
-    if (k > 4 && v === 0) return '';
-    const pct = rep.comparados ? v / rep.comparados * 100 : 0;
-    return `<div class="dist-fila"><span class="dist-k">${k} ${k === 1 ? 'número' : 'números'}</span>` +
-      `<span class="dist-barra"><span style="width:${v / maxD * 100}%"></span></span>` +
-      `<span class="dist-v">${fmtNum(v)} <small>(${fmtNum(pct, 1)}%)</small></span></div>`;
-  }).join('');
+  $('#dist-repetidos').innerHTML = filasDistribucion(rep.dist, probabilidadAciertos(), rep.comparados,
+    { etiqueta: k => `${k} ${k === 1 ? 'número' : 'números'}`, ocultarVacias: true }) +
+    `<p class="leyenda-dist"><i></i>Lo esperado por azar (distribución hipergeométrica)</p>`;
   const reps = combinacionesRepetidas(sorteos);
   $('#combos-repetidas').innerHTML = reps.length
     ? `Estas combinaciones completas salieron más de una vez: ` + reps.map(l =>
@@ -222,10 +267,10 @@ function renderPosibilidades() {
   const salieron = combinacionesUnicas(sorteos);
   const faltan = total - salieron;
   const pctSalio = salieron / total * 100;
-  $('#pos-total').textContent = fmtNum(total);
-  $('#pos-salieron').textContent = fmtNum(salieron);
+  contar($('#pos-total'), total, 0, 1200);
+  contar($('#pos-salieron'), salieron, 0, 1200);
   $('#pos-salieron-pct').textContent = `${fmtNum(pctSalio, 3)}% del total`;
-  $('#pos-faltan').textContent = fmtNum(faltan);
+  contar($('#pos-faltan'), faltan, 0, 1200);
   $('#pos-faltan-pct').textContent = `${fmtNum(100 - pctSalio, 3)}% del total`;
 
   // Torta (dona). La porción que salió es tan pequeña que se marca con una flecha.
@@ -234,13 +279,13 @@ function renderPosibilidades() {
   const punto = a => [c + r * Math.sin(a), c - r * Math.cos(a)];
   const [x1, y1] = punto(0), [x2, y2] = punto(ang);
   const svg = `<svg viewBox="0 0 ${S} ${S}" role="img" aria-label="De ${fmtNum(total)} combinaciones posibles han salido ${fmtNum(salieron)} (${fmtNum(pctSalio, 6)}%) y faltan ${fmtNum(faltan)}">
-    <circle class="torta-falta" cx="${c}" cy="${c}" r="${r}" stroke-width="${grosor}"/>
+    <g class="torta-giro"><circle class="torta-falta" cx="${c}" cy="${c}" r="${r}" stroke-width="${grosor}"/></g>
     <path class="torta-salio" d="M${x1},${y1} A${r},${r} 0 ${ang > Math.PI ? 1 : 0} 1 ${x2},${y2}" stroke-width="${grosor}"/>
     <line class="torta-marca" x1="${c}" y1="${c - r - grosor / 2 - 2}" x2="${c}" y2="${c - r + grosor / 2 + 2}"/>
     <text class="torta-centro" x="${c}" y="${c - 4}" text-anchor="middle">${fmtNum(pctSalio, 6)}%</text>
     <text class="torta-centro-sub" x="${c}" y="${c + 16}" text-anchor="middle">ya salió</text>
   </svg>
-  <p class="torta-nota">La porción que ya salió (marcada arriba en naranjo) es tan pequeña que casi no se ve: es más o menos 1 de cada ${fmtNum(Math.round(total / salieron))} combinaciones.</p>`;
+  <p class="torta-nota">La porción que ya salió (marcada arriba en dorado) es tan pequeña que casi no se ve: es más o menos 1 de cada ${fmtNum(Math.round(total / salieron))} combinaciones.</p>`;
   $('#torta').innerHTML = svg;
 
   // Cuándo se acabarían si ningún sorteo se repitiera.
@@ -328,11 +373,8 @@ function renderJugada(sorteos) {
     </tr>`;
   }).join('');
 
-  const maxDist = Math.max(1, ...porAciertos);
-  const dist = porAciertos.map((v, k) => ({ v, k })).reverse().map(({ v, k }) =>
-    `<div class="dist-fila"><span class="dist-k">${k} de 6</span>` +
-    `<span class="dist-barra"><span style="width:${v / maxDist * 100}%"></span></span>` +
-    `<span class="dist-v">${fmtNum(v)} <small>(${fmtNum(sorteos.length ? v / sorteos.length * 100 : 0, 1)}%)</small></span></div>`).join('');
+  const dist = filasDistribucion(porAciertos, probabilidadAciertos(), sorteos.length) +
+    `<p class="leyenda-dist"><i></i>Lo esperado por azar</p>`;
 
   const listaMejores = mejores.slice(0, 10).map(r =>
     `<li><span class="bolas">${r.sorteo.numeros.map(n => bola(n, 'chica' + (elegidos.has(n) ? '' : ' apagada'))).join('')}</span>` +
@@ -401,11 +443,8 @@ function seccionComodin(sorteos, jugada) {
   // Distribución de sorteos según cuántos de tus números acertaron sumando el comodín.
   const totales = new Array(NUMEROS_POR_SORTEO + 1).fill(0);
   todos.forEach(r => totales[Math.min(r.total, NUMEROS_POR_SORTEO)]++);
-  const maxDist = Math.max(1, ...totales);
-  const dist = totales.map((v, k) => ({ v, k })).reverse().map(({ v, k }) =>
-    `<div class="dist-fila"><span class="dist-k">${k} de 6</span>` +
-    `<span class="dist-barra comodin"><span style="width:${v / maxDist * 100}%"></span></span>` +
-    `<span class="dist-v">${fmtNum(v)} <small>(${fmtNum(sorteos.length ? v / sorteos.length * 100 : 0, 1)}%)</small></span></div>`).join('');
+  const dist = filasDistribucion(totales, probabilidadAciertosConComodin(), sorteos.length, { clase: 'comodin' }) +
+    `<p class="leyenda-dist comodin"><i></i>Lo esperado por azar</p>`;
 
   return `
     <div class="bloque-comodin">
@@ -422,7 +461,7 @@ function seccionComodin(sorteos, jugada) {
       <p class="nota">Cantidad de sorteos según cuántos de tus 6 números acertaron, sumando el comodín cuando es uno de tus números.</p>
       <div class="dist">${dist}</div>
       ${lista ? `<h3>Sorteos más parecidos contando el comodín <small>(${maxTotal} de 6${mejores.length > 10 ? `, ${fmtNum(mejores.length)} sorteos; se muestran los 10 más recientes` : ''})</small></h3>
-      <p class="nota">En color, tus números; en naranjo, el comodín que coincidió.</p>
+      <p class="nota">En color, tus números; en dorado, el comodín que coincidió.</p>
       <ol class="lista-grupos">${lista}</ol>` : ''}
     </div>`;
 }
@@ -442,6 +481,7 @@ function iniciarJugada() {
       }
     });
     inp.addEventListener('input', () => {
+      marcarCampos();
       if (/^\d{2}$/.test(inp.value) && i < campos.length - 1) campos[i + 1].focus();
     });
   });
@@ -455,12 +495,14 @@ function iniciarJugada() {
     error.hidden = true;
     estado.jugada = r.jugada;
     escribirJugada(r.jugada);
+    marcarCampos();
     guardarJugadaEnUrl();
     render();
   });
+  $('#azar-jugada').addEventListener('click', () => usarJugada(jugadaAlAzar(), false));
   $('#limpiar-jugada').addEventListener('click', () => {
     estado.jugada = null; error.hidden = true;
-    escribirJugada(null); guardarJugadaEnUrl(); render();
+    escribirJugada(null); marcarCampos(); guardarJugadaEnUrl(); render();
     campos[0].focus();
   });
   // Jugada guardada en el enlace (?jugada=3-9-15-22-30-41)
@@ -470,7 +512,158 @@ function iniciarJugada() {
     campos.forEach((inp, i) => { inp.value = nums[i] || ''; });
     const r = leerJugada();
     if (!r.error) { estado.jugada = r.jugada; escribirJugada(r.jugada); }
+    marcarCampos();
   }
+}
+
+// ---------- La matemática del LOTO ----------
+function renderMatematica() {
+  const total = combinacionesPosibles();
+  const dias = total / 86400;
+  $('#mate-total').textContent = fmtNum(total);
+  $('#mate-segundos').textContent = `${fmtNum(Math.round(dias))} días`;
+
+  const probs = probabilidadAciertos();
+  const minLog = Math.log10(probs[NUMEROS_POR_SORTEO]);
+  $('#hipergeometrica').innerHTML = probs.map((p, k) => ({ p, k })).reverse().map(({ p, k }, i) => {
+    const ancho = (Math.log10(p) - minLog) / (0 - minLog) * 92 + 8;
+    return `<div class="hiper-fila" role="group" aria-label="${k} aciertos: ${fmtUnoEn(p)}">
+      <span class="hiper-k"><span class="bola">${k}</span>de 6</span>
+      <span class="hiper-barra"><span style="width:${ancho}%;--i:${i}"></span></span>
+      <span class="hiper-v"><strong>${fmtUnoEn(p)}</strong><small>${fmtNum(p * 100, p < 0.001 ? 5 : 2)}%</small></span>
+    </div>`;
+  }).join('');
+
+  const ritmo = ritmoSorteos(estado.todos, 365);
+  if (!ritmo.porSemana) return;
+  const porAnio = ritmo.porSemana * 365.25 / 7;
+  const aniosSeis = 1 / probs[6] / porAnio;
+  const aniosCinco = 1 / probs[5] / porAnio;
+  const semanasCuatro = 1 / probs[4] / ritmo.porSemana;
+  $('#mate-ritmo').innerHTML = `
+    <p class="nota" style="margin-top:14px">Jugando <strong>un boleto en cada sorteo</strong> (unos ${fmtNum(ritmo.porSemana, 1)} por semana, el ritmo del último año), lo esperable es:</p>
+    <div class="mate-ritmo">
+      <div class="kpi-mini"><span class="kpi-titulo">6 aciertos</span><span class="kpi-valor">${fmtNum(Math.round(aniosSeis))}</span><span class="kpi-sub">años, en promedio</span></div>
+      <div class="kpi-mini"><span class="kpi-titulo">5 aciertos</span><span class="kpi-valor">${fmtNum(aniosCinco, 0)}</span><span class="kpi-sub">años, en promedio</span></div>
+      <div class="kpi-mini"><span class="kpi-titulo">4 aciertos</span><span class="kpi-valor">${fmtNum(Math.round(semanasCuatro))}</span><span class="kpi-sub">semanas, en promedio</span></div>
+    </div>`;
+}
+
+function renderChi(stats, sorteos) {
+  const porSorteo = estado.modo === 'comodin' ? 1 : NUMEROS_POR_SORTEO;
+  const n = estado.modo === 'comodin' ? sorteos.filter(s => s.comodin).length : sorteos.length;
+  const r = pruebaUniformidad(stats.map(s => s.veces), n, porSorteo);
+  if (!r) { $('#chi-resultado').innerHTML = '<p class="nota">No hay sorteos en este período.</p>'; $('#chi-grafico').innerHTML = ''; return; }
+  const raro = r.p < 0.05;
+  const pTxt = r.p < 0.001 ? '< 0,001' : fmtNum(r.p, 3);
+  $('#chi-resultado').innerHTML = `
+    <div class="chi-cifras">
+      <div class="kpi-mini"><span class="kpi-titulo">χ² observado</span><span class="kpi-valor">${fmtNum(r.chi2, 1)}</span><span class="kpi-sub">${r.gl} grados de libertad</span></div>
+      <div class="kpi-mini"><span class="kpi-titulo">Valor p</span><span class="kpi-valor">${pTxt}</span><span class="kpi-sub">prob. de algo así o más desparejo</span></div>
+    </div>
+    <p class="chi-veredicto${raro ? ' raro' : ''}">${raro
+      ? `<strong>Diferencia poco común.</strong> Un reparto tan desparejo aparece por puro azar menos de 1 de cada 20 veces. Puede ser casualidad (con muchos períodos y modos, alguno saldrá así), pero vale la pena mirarlo.`
+      : `<strong>Todo dentro de lo normal.</strong> Las diferencias entre números son del tamaño que produce el azar: no hay números «calientes» ni «fríos» de verdad.`}</p>`;
+
+  // Curva de la χ² con la cola sombreada desde el valor observado.
+  const W = 460, H = 200, m = { t: 14, r: 14, b: 28, l: 14 };
+  const xmax = Math.max(r.gl * 2.2, r.chi2 * 1.15);
+  const pts = 120;
+  const xs = Array.from({ length: pts + 1 }, (_, i) => i / pts * xmax);
+  const ys = xs.map(x => densidadChi2(x, r.gl));
+  const ymax = Math.max(...ys) * 1.12;
+  const X = x => m.l + x / xmax * (W - m.l - m.r);
+  const Y = y => H - m.b - y / ymax * (H - m.t - m.b);
+  const linea = xs.map((x, i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)},${Y(ys[i]).toFixed(1)}`).join('');
+  const cola = xs.filter(x => x >= r.chi2);
+  const colaPath = cola.length
+    ? `M${X(r.chi2)},${Y(0)} L${X(r.chi2)},${Y(densidadChi2(r.chi2, r.gl))} ` +
+      cola.map(x => `L${X(x).toFixed(1)},${Y(densidadChi2(x, r.gl)).toFixed(1)}`).join(' ') + ` L${X(xmax)},${Y(0)} Z`
+    : '';
+  let ticks = '';
+  for (let v = 0; v <= xmax; v += 20) ticks += `<text class="eje" x="${X(v)}" y="${H - 8}" text-anchor="middle">${v}</text>`;
+  const xo = Math.min(X(r.chi2), W - 60);
+  $('#chi-grafico').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Curva chi cuadrado con ${r.gl} grados de libertad; el valor observado es ${fmtNum(r.chi2, 1)} y el valor p es ${pTxt}">
+    <path class="area" d="${linea} L${X(xmax)},${Y(0)} L${X(0)},${Y(0)} Z"/>
+    ${colaPath ? `<path class="cola" d="${colaPath}"/>` : ''}
+    <path class="curva" d="${linea}"/>
+    <line class="base" x1="${m.l}" x2="${W - m.r}" y1="${Y(0)}" y2="${Y(0)}"/>
+    <line class="obs" x1="${X(r.chi2)}" x2="${X(r.chi2)}" y1="${m.t}" y2="${Y(0)}"/>
+    <text class="obs-txt" x="${xo + 6}" y="${m.t + 12}">χ² = ${fmtNum(r.chi2, 1)}</text>
+    <text class="obs-txt" x="${xo + 6}" y="${m.t + 28}" style="font-weight:400">p = ${pTxt}</text>
+    ${ticks}
+  </svg>`;
+}
+
+// ---------- Tema, navegación y apariciones ----------
+let bombo = null;
+
+function iniciarTema() {
+  const btn = $('#tema-btn');
+  const etiqueta = () => {
+    const claro = document.documentElement.dataset.theme === 'light';
+    btn.setAttribute('aria-label', claro ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro');
+    document.querySelector('meta[name=theme-color]').content = claro ? '#f6f1e6' : '#070b14';
+  };
+  etiqueta();
+  btn.addEventListener('click', () => {
+    const nuevo = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = nuevo;
+    try { localStorage.setItem('tema', nuevo); } catch (e) { /* sin almacenamiento */ }
+    etiqueta();
+    if (bombo) bombo.tema();
+  });
+}
+
+function iniciarNavegacion() {
+  const links = [...document.querySelectorAll('.barra-links a')];
+  const secciones = links.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  const obs = new IntersectionObserver(entradas => {
+    entradas.forEach(e => {
+      if (!e.isIntersecting) return;
+      links.forEach(a => a.classList.toggle('activo', a.getAttribute('href') === `#${e.target.id}`));
+    });
+  }, { rootMargin: '-40% 0px -55% 0px' });
+  secciones.forEach(s => obs.observe(s));
+}
+
+function iniciarApariciones() {
+  const els = document.querySelectorAll('.revelar');
+  if (movimientoReducido() || !('IntersectionObserver' in window)) { els.forEach(e => e.classList.add('visible')); return; }
+  const obs = new IntersectionObserver(entradas => {
+    entradas.forEach(e => { if (e.isIntersecting) { e.target.classList.add('visible'); obs.unobserve(e.target); } });
+  }, { rootMargin: '0px 0px -8% 0px' });
+  els.forEach(e => obs.observe(e));
+}
+
+function marcarCampos() {
+  camposJugada().forEach(inp => inp.classList.toggle('lleno', /^\d{1,2}$/.test(inp.value.trim())));
+}
+
+/** Pone una jugada en el formulario, la revisa y lleva a la sección. */
+function usarJugada(jugada, desplazar = true) {
+  escribirJugada(jugada);
+  marcarCampos();
+  $('#form-jugada').requestSubmit();
+  if (desplazar) $('#revisar-jugada').scrollIntoView({ behavior: movimientoReducido() ? 'auto' : 'smooth' });
+}
+
+function iniciarBombo() {
+  const canvas = $('#bombo');
+  if (!canvas || !canvas.getContext) return;
+  bombo = crearBombo(canvas);
+  const btn = $('#btn-bombo');
+  const bandeja = $('#bandeja');
+  const usar = $('#usar-bandeja');
+  let ultima = null;
+  btn.addEventListener('click', async () => {
+    btn.disabled = true; usar.hidden = true;
+    bandeja.innerHTML = '';
+    ultima = await bombo.girar(n => bandeja.insertAdjacentHTML('beforeend', bola(n)));
+    bandeja.setAttribute('aria-label', `Salieron: ${ultima.join(', ')}`);
+    btn.disabled = false; usar.hidden = false;
+  });
+  usar.addEventListener('click', () => { if (ultima) usarJugada(ultima); });
 }
 
 function render() {
@@ -480,6 +673,7 @@ function render() {
   renderResumen(sorteos);
   renderGrafico(estado.stats, sorteos);
   renderDestacados(estado.stats);
+  renderChi(estado.stats, sorteos);
   renderTabla(estado.stats);
   renderGrupos(sorteos);
   renderRepeticion(sorteos);
@@ -498,6 +692,7 @@ async function iniciar() {
   }
   estado.todos = sorteos;
   const ult = sorteos[sorteos.length - 1];
+  aviso.classList.add(fuente === 'hoja' ? 'vivo' : 'local');
   aviso.textContent = fuente === 'hoja'
     ? `Datos en vivo desde la hoja de Google · último sorteo ${ult.sorteo} (${fmtFecha(ult.fecha)})`
     : `Datos de la copia guardada · último sorteo ${ult.sorteo} (${fmtFecha(ult.fecha)})`;
@@ -509,7 +704,12 @@ async function iniciar() {
   iniciarJugada();
   document.body.classList.remove('cargando');
   renderPosibilidades();
+  renderMatematica();
   render();
 }
 
+iniciarTema();
+iniciarNavegacion();
+iniciarApariciones();
+iniciarBombo();
 iniciar();
