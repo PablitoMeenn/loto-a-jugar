@@ -191,3 +191,100 @@ export function buscarJugadaConComodin(sorteos, jugada) {
     return { sorteo: s, aciertos, comodin, total: aciertos + (comodin ? 1 : 0) };
   });
 }
+
+// ---------- Matemática: probabilidades teóricas ----------
+
+/** Coeficiente binomial C(n, k). */
+export function binomial(n, k) {
+  if (k < 0 || k > n) return 0;
+  k = Math.min(k, n - k);
+  let r = 1;
+  for (let i = 1; i <= k; i++) r = r * (n - k + i) / i;
+  return Math.round(r);
+}
+
+/**
+ * Probabilidad (hipergeométrica) de acertar exactamente k de los 6 números
+ * con una jugada: C(6,k)·C(35,6−k) / C(41,6). Devuelve un arreglo [P(0)..P(6)].
+ * Sirve también para "cuántos números repite un sorteo del anterior".
+ */
+export function probabilidadAciertos(n = MAX_NUMERO, k = NUMEROS_POR_SORTEO) {
+  const total = binomial(n, k);
+  return Array.from({ length: k + 1 }, (_, a) => binomial(k, a) * binomial(n - k, k - a) / total);
+}
+
+/**
+ * Igual que probabilidadAciertos, pero sumando el comodín como acierto
+ * (el comodín sale de las 35 bolas que quedan, así que si acertaste a números,
+ * la probabilidad de que el comodín sea uno de los tuyos es (6−a)/35).
+ */
+export function probabilidadAciertosConComodin(n = MAX_NUMERO, k = NUMEROS_POR_SORTEO) {
+  const p = probabilidadAciertos(n, k);
+  const quedan = n - k;
+  const res = new Array(k + 1).fill(0);
+  p.forEach((pa, a) => {
+    const pc = (k - a) / quedan;
+    res[a] += pa * (1 - pc);
+    if (a + 1 <= k) res[a + 1] += pa * pc;
+  });
+  return res;
+}
+
+/** Logaritmo de la función gamma (aproximación de Lanczos). */
+export function lnGamma(x) {
+  const g = [76.18009172947146, -86.50532032941677, 24.01409824083091,
+    -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  let y = x;
+  const t = x + 5.5 - (x + 0.5) * Math.log(x + 5.5);
+  let s = 1.000000000190015;
+  for (const c of g) s += c / ++y;
+  return -t + Math.log(2.5066282746310005 * s / x);
+}
+
+/** Gamma incompleta regularizada superior Q(a, x). */
+export function gammaQ(a, x) {
+  if (x <= 0) return 1;
+  const lg = lnGamma(a);
+  if (x < a + 1) {
+    let sum = 1 / a, del = sum, ap = a;
+    for (let i = 0; i < 500; i++) {
+      del *= x / ++ap; sum += del;
+      if (Math.abs(del) < Math.abs(sum) * 1e-14) break;
+    }
+    return 1 - sum * Math.exp(-x + a * Math.log(x) - lg);
+  }
+  let b = x + 1 - a, c = 1 / 1e-300, d = 1 / b, h = d;
+  for (let i = 1; i < 500; i++) {
+    const an = -i * (i - a);
+    b += 2;
+    d = an * d + b; if (Math.abs(d) < 1e-300) d = 1e-300;
+    c = b + an / c; if (Math.abs(c) < 1e-300) c = 1e-300;
+    d = 1 / d;
+    const del = d * c; h *= del;
+    if (Math.abs(del - 1) < 1e-14) break;
+  }
+  return Math.exp(-x + a * Math.log(x) - lg) * h;
+}
+
+/** Densidad de la distribución χ² con gl grados de libertad. */
+export function densidadChi2(x, gl) {
+  if (x <= 0) return 0;
+  const k = gl / 2;
+  return Math.exp((k - 1) * Math.log(x) - x / 2 - k * Math.log(2) - lnGamma(k));
+}
+
+/**
+ * Prueba χ² de que todos los números salen con la misma probabilidad.
+ * porSorteo = 6 (números principales) o 1 (comodín). Como en cada sorteo
+ * salen 6 números distintos, el χ² clásico se corrige por (n−1)/(n−porSorteo)
+ * para que siga una χ² con n−1 grados de libertad.
+ */
+export function pruebaUniformidad(veces, sorteos, porSorteo = NUMEROS_POR_SORTEO, n = MAX_NUMERO) {
+  const esperado = sorteos * porSorteo / n;
+  if (!esperado) return null;
+  const clasico = veces.reduce((a, v) => a + (v - esperado) ** 2 / esperado, 0);
+  const gl = n - 1;
+  const chi2 = clasico * gl / (n - porSorteo);
+  return { chi2, gl, p: gammaQ(gl / 2, chi2 / 2), esperado,
+    sigma: Math.sqrt(sorteos * (porSorteo / n) * (1 - porSorteo / n)) };
+}
